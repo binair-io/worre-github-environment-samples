@@ -1,0 +1,43 @@
+name: Sample staging rollout
+on:
+  workflow_dispatch:
+    inputs:
+      fail:
+        description: Fail the sample health check
+        type: boolean
+        default: false
+      review:
+        description: Include a separate protected environment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Deploy sample site
+        env:
+          FAIL_HEALTH_CHECK: ${{ inputs.fail }}
+        run: |
+          mkdir site
+          sed "s/SAMPLE_REVISION/$GITHUB_SHA/" index.html > site/index.html
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site &
+          server=$!
+          trap 'kill "$server"' EXIT
+          health_path=/
+          if [[ "$FAIL_HEALTH_CHECK" == true ]]; then health_path=/missing; fi
+          curl --retry 5 --retry-connrefused --fail --silent "http://127.0.0.1:8765$health_path" | grep -F "$GITHUB_SHA"
+  protected:
+    if: inputs.review
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: sample-review
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install sample page
+        run: install -D index.html "$RUNNER_TEMP/sample-review/index.html"

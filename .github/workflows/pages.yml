@@ -1,0 +1,39 @@
+name: Sample Pages release
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: sample-pages
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Deploy and check the sample site in staging
+        run: |
+          mkdir site
+          sed "s/SAMPLE_REVISION/$GITHUB_SHA/" index.html > site/index.html
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:8765/ | grep -F "$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: site
+          retention-days: 1
+  publish:
+    needs: stage
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
